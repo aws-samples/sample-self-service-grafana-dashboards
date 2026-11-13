@@ -1,0 +1,71 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+# =============================================================================
+# EXAMPLE ONLY — DO NOT APPLY FROM HERE
+# =============================================================================
+# This is a worked sample showing the shape of a real request. It is fictional
+# team/application data for illustration.
+#
+# Copy it into your real request tree and rename to match your team/app:
+#   requests/teams/<team-name>/<app-name>.tfvars
+#
+# Then edit team_name, app_name, services, account_ids, region,
+# application_tag_values and owner_team_id to your actual values. See
+# HOW_TO_USE.md Step 3 for the full worked walkthrough, or generate a validated
+# file instead of hand-editing this one:
+#   python3 scripts/new_request.py --placement team ...
+# =============================================================================
+
+# =============================================================================
+# REQUEST: team1 / payments   (placement = team)
+# =============================================================================
+# One file = one dashboard set = one Terraform state. This is the ONLY file needed
+# to onboard a team, and the only file your intake automation needs to write.
+#
+#   cd dashboard-set
+#   terraform init -reconfigure -backend-config=../backend.hcl \
+#     -backend-config="key=grafana/teams/team1-payments.tfstate"
+#   terraform apply -var-file=../shared.auto.tfvars \
+#                   -var-file=../requests/teams/team1/payments.tfvars
+#
+# Environment-wide values (Grafana URL, folder UIDs, data source UID, tag key,
+# Platform Admin and Platform Operations team IDs) come from ../shared.auto.tfvars — never repeated here.
+# =============================================================================
+
+# Must match the filename and the state key, so file, state and resolver output
+# always line up.
+set_key = "team1-payments"
+
+placement = "team"
+
+team_name = "team1"
+app_name  = "payments"
+
+# Available: ec2 rds lambda alb nlb
+services = ["ec2", "rds", "alb"]
+
+# Seeds the $account_id selector. The centralized destination account already
+# holds the data, so this is a display filter, not an access control.
+account_ids = ["111122223333", "444455556666"]
+
+region = "us-east-2"
+
+# -----------------------------------------------------------------------------
+# THE LINE THAT SCOPES THE DATA
+# -----------------------------------------------------------------------------
+# Every team queries the same CloudWatch data source, so view scoping happens
+# here. Rendered into every panel's PromQL selector:
+#   "@aws.tag.<application_tag_key>"="payments", "@aws.account"=~"$account_id"
+# evaluated at query time, no resolve step. Folder permissions, not this
+# filter, decide who can open the dashboards (see SECURITY.md).
+scope_mode             = "tag_filtered"
+application_tag_values = ["payments"]
+
+# -----------------------------------------------------------------------------
+# ACCESS
+# -----------------------------------------------------------------------------
+# Grafana team backed by the requesting team's SSO distribution list. MUST already
+# exist — without it the folder is created but nobody on the team can open it, so
+# the module fails the plan rather than provisioning an unreachable folder.
+owner_team_id = 14

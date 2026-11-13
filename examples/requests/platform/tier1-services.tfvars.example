@@ -1,0 +1,44 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+# =============================================================================
+# EXAMPLE ONLY — DO NOT APPLY FROM HERE
+# =============================================================================
+# Worked sample. Copy into your real request tree and rename:
+#   requests/platform/<your-set-name>.tfvars
+# See HOW_TO_USE.md Step 3, or generate a validated file:
+#   python3 scripts/new_request.py --placement platform ...
+# =============================================================================
+
+# =============================================================================
+# REQUEST: Tier-1 Services   (placement = platform, but TAG-SCOPED)
+# =============================================================================
+# Lands in Platform/Tier-1 Services/.
+#
+# Not every platform-team dashboard should show the whole estate. A tier-1
+# service-level view covers only the applications carrying a tier-1 commitment, so
+# it IS tag-scoped — just to several tag values rather than one.
+#
+# This is the case that needs list-valued tag scoping: the panels are restricted to
+# the union of the three applications' resources, and nothing else appears.
+#
+#   terraform init -reconfigure -backend-config=../backend.hcl \
+#     -backend-config="key=grafana/platform-sets/tier1-services.tfstate"
+# =============================================================================
+
+set_key = "tier1-services"
+
+placement   = "platform"
+folder_name = "Tier-1 Services"
+
+team_name = "platform"
+app_name  = "tier1"
+
+services    = ["ec2", "rds", "alb"]
+account_ids = ["111122223333", "444455556666"]
+region      = "us-east-2"
+
+scope_mode             = "tag_filtered"
+application_tag_values = ["payments", "checkout", "order-management"]
+
+org_wide_read = true

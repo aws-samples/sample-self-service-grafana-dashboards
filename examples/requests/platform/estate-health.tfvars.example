@@ -1,0 +1,52 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+# =============================================================================
+# EXAMPLE ONLY — DO NOT APPLY FROM HERE
+# =============================================================================
+# Worked sample. Copy into your real request tree and rename:
+#   requests/platform/<your-set-name>.tfvars
+# See HOW_TO_USE.md Step 3, or generate a validated file:
+#   python3 scripts/new_request.py --placement platform ...
+# =============================================================================
+
+# =============================================================================
+# REQUEST: Estate Health   (placement = platform)
+# =============================================================================
+# The classic the platform team wall-board. Lands in Platform/Estate Health/.
+#
+#   cd dashboard-set
+#   terraform init -reconfigure -backend-config=../backend.hcl \
+#     -backend-config="key=grafana/platform-sets/estate-health.tfstate"
+#   terraform apply -var-file=../shared.auto.tfvars \
+#                   -var-file=../requests/platform/estate-health.tfvars
+#
+# HOW A PLATFORM SET DIFFERS FROM A TEAM SET
+#   Placement   Platform/<folder>/        not Teams/<team>-<app>/
+#   Scoping     unscoped                  aggregating across applications IS the point
+#   Access      org-wide read             a team folder must NEVER be org-readable
+#
+# Unscoped means these panels return every resource in the region, including
+# stopped and recently terminated ones — CloudWatch ListMetrics retains dead
+# resources for roughly two weeks. Acceptable in an operations sweep, unacceptable
+# in an application dashboard, which is why tag_filtered stays the default
+# everywhere else.
+# =============================================================================
+
+set_key = "estate-health"
+
+placement   = "platform"
+folder_name = "Estate Health"
+
+team_name = "platform"
+app_name  = "estate"
+
+services    = ["ec2", "rds", "lambda", "alb"]
+account_ids = ["111122223333", "444455556666", "777788889999"]
+region      = "us-east-2"
+
+scope_mode = "unscoped"
+
+# Every signed-in user can read. Deliberate: an application team benefits from
+# seeing overall platform health, and these are aggregate views.
+org_wide_read = true

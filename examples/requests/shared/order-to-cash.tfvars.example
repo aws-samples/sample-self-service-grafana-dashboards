@@ -1,0 +1,61 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+# =============================================================================
+# EXAMPLE ONLY — DO NOT APPLY FROM HERE
+# =============================================================================
+# Worked sample with fictional applications/teams. Copy into your real request
+# tree and rename:
+#   requests/shared/<your-set-name>.tfvars
+# See HOW_TO_USE.md Step 3, or generate a validated file:
+#   python3 scripts/new_request.py --placement shared ...
+# =============================================================================
+
+# =============================================================================
+# REQUEST: Order to Cash   (placement = shared)
+# =============================================================================
+# A value stream spanning three applications and three owning teams.
+# Lands in Shared/Order to Cash/.
+#
+#   terraform init -reconfigure -backend-config=../backend.hcl \
+#     -backend-config="key=grafana/shared-sets/order-to-cash.tfstate"
+#   terraform apply -var-file=../shared.auto.tfvars \
+#                   -var-file=../requests/shared/order-to-cash.tfvars
+#
+# THE TWO THINGS THAT MAKE A SHARED SET DIFFERENT
+#
+# 1. Scope is the UNION of the member applications' tag values. A shared dashboard
+#    is still tag-scoped — it is NOT an unscoped estate view. This dashboard shows
+#    payments, inventory and fulfilment resources and nothing else.
+#
+# 2. Read access is an EXPLICIT LIST of participating teams, never org-wide. The
+#    dashboard carries three applications' data on one page, so org-wide read would
+#    hand every team a cross-application view they were never entitled to. The
+#    module fails the plan if a shared set grants no team access at all, because
+#    that is nearly always a forgotten team ID.
+#
+# The end-to-end template is where this earns its keep: ingress, compute and data
+# tier are all constrained to the same three applications, so a latency spike can
+# be traced across the whole request path instead of guessed at.
+# =============================================================================
+
+set_key = "order-to-cash"
+
+placement   = "shared"
+folder_name = "Order to Cash"
+
+team_name = "programme"
+app_name  = "order-to-cash"
+
+services    = ["alb", "rds"]
+account_ids = ["111122223333", "444455556666"]
+region      = "us-east-2"
+
+scope_mode             = "tag_filtered"
+application_tag_values = ["payments", "inventory", "fulfilment"]
+
+# The value-stream owner maintains it.
+editor_team_ids = [10] # Value Stream Owners
+
+# Only the participating teams can read it.
+viewer_team_ids = [14, 15, 16] # team1-payments, team2-inventory, team3-fulfilment

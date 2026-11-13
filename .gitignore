@@ -1,0 +1,35 @@
+# Terraform working state
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+
+# Local variable files may contain tokens; set TF_VAR_grafana_api_token as an
+# environment variable (or via your CI/CD system's secret store) instead
+terraform.tfvars
+
+# Resolved application resource sets, written before plan by whatever intake
+# automation generates them. Deliberately NOT committed: the resolved set is
+# an artifact of a point in time, and committing it would make a stale file
+# look authoritative.
+.resolved/
+
+# Python bytecode from running the helper scripts
+__pycache__/
+*.pyc
+
+# `terraform test` inside a module leaves a provider cache and lock file. A MODULE
+# lock file must not be committed — only root modules pin providers.
+modules/*/.terraform.lock.hcl
+
+# macOS
+.DS_Store
+
+# Local AWS Holmes scan-tracking metadata (project/scan IDs) — not source code,
+# and has no reason to be committed; re-created locally whenever a scan is run.
+.holmes/
+# Local security-scanner configuration and output (ASH). Tool artifacts, not
+# source code; a generated config template can carry internal URLs in its
+# comments, so these must never be committed.
+.ash/
+ash-scan-output*/

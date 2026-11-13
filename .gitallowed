@@ -1,0 +1,11 @@
+# git-secrets allowlist
+# =============================================================================
+# These are AWS's own documented EXAMPLE account IDs (used throughout AWS
+# public documentation for illustration), reused consistently across this
+# repo's own examples, docs, and templates — never real account IDs. A
+# content review confirmed these four 12-digit numbers are the ONLY ones
+# that appear anywhere in this repository.
+111111111111
+111122223333
+444455556666
+777788889999

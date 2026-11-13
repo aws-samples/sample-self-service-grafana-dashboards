@@ -1,0 +1,6 @@
+# Shared (cross-team) dashboard-set requests go here, one file per set, e.g.
+# order-to-cash.tfvars. See examples/requests/shared/ for worked samples and
+# HOW_TO_USE.md Step 3 for the exact generator command.
+#
+# This file exists only so the empty directory is preserved by tools that don't
+# track empty directories. Delete it once a real request file exists here.

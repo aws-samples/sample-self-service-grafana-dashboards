@@ -1,0 +1,85 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+# =============================================================================
+# EXAMPLE — AWS CodeBuild buildspec, illustrative only
+# =============================================================================
+# This repository deliberately does not ship or prescribe a specific CI/CD
+# pipeline — see README.md's "Request flow" section. This file exists only
+# to show ONE concrete way to wire the validate -> plan -> apply flow into
+# AWS CodeBuild, for teams standardizing on AWS-native CI/CD. It is not
+# deployed, tested, or referenced by anything else in this repository — it
+# is intended as a copy-and-adapt starting point, not a drop-in pipeline.
+#
+# WHAT THIS DOES NOT COVER
+# -------------------------
+# A real pipeline needs, at minimum, a CodePipeline (or equivalent) wrapping
+# this build in at least two stages — a "plan" stage on every pull request,
+# and a separate, approval-gated "apply" stage on merge — plus a source
+# action, artifact storage, and IAM permissions scoped to exactly the state
+# bucket and Grafana credentials this build needs. None of that is included
+# here; this is the BUILD step only, not the surrounding pipeline.
+#
+# See README.md's "Extending this pattern" section and
+# examples/policy-as-code/ for a pre-commit/pre-plan check that composes
+# with this same flow.
+# =============================================================================
+version: 0.2
+
+env:
+  variables:
+    TF_VERSION: "1.11.0"
+  # GRAFANA_HOST and the Grafana/Terraform state backend details belong in
+  # CodeBuild's own environment variable or Secrets Manager configuration —
+  # never hard-coded here. TF_VAR_grafana_api_token specifically MUST come
+  # from a secrets manager reference, never a plaintext buildspec variable:
+  #
+  #   env:
+  #     secrets-manager:
+  #       TF_VAR_grafana_api_token: "grafana/dashboard-factory:api_token"
+
+phases:
+  install:
+    commands:
+      # Checksum-verify against HashiCorp's own published SHA256SUMS before
+      # unzipping — an unauthenticated HTTPS download on its own proves the
+      # connection wasn't tampered with in transit, not that the file at the
+      # other end is the genuine release artifact (a compromised or stale
+      # mirror, or a corrupted transfer, would otherwise be unzipped and run
+      # with no indication anything was wrong). `--ignore-missing` matters
+      # here: the SHA256SUMS file lists every platform/arch HashiCorp
+      # publishes for this version, and only one of those files was
+      # actually downloaded.
+      - curl -sSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip" -o terraform.zip
+      - curl -sSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_SHA256SUMS" -o terraform_SHA256SUMS
+      - sha256sum --ignore-missing -c terraform_SHA256SUMS
+      - unzip -q terraform.zip -d /usr/local/bin
+      - terraform version
+
+  build:
+    commands:
+      # 1. Validate — same self-tests this repo's own CONTRIBUTING.md asks
+      #    a human contributor to run before opening a PR.
+      - ./scripts/test_new_request.sh
+      - (cd modules/dashboard-set && terraform init -input=false && terraform test)
+      - (cd modules/resource-scope && terraform init -input=false && terraform test)
+      - (cd modules/folder && terraform init -input=false && terraform test)
+
+      # 2. Plan — against the ONE state key this build is for. In a real
+      #    pipeline, which state key to target comes from whatever changed
+      #    in the pull request (one request file under requests/), not a
+      #    fixed value like this example.
+      - cd dashboard-set
+      - terraform init -reconfigure -backend-config=../backend.hcl -backend-config="key=${TF_STATE_KEY}"
+      - terraform plan -var-file=../shared.auto.tfvars -var-file="../${TFVARS_FILE}" -out=tfplan
+
+      # 3. Apply — gate this behind a manual approval action in the
+      #    surrounding pipeline (CodePipeline's approval action, or
+      #    equivalent). Do not run `terraform apply` in the same
+      #    unattended build that also ran `plan` against untrusted input.
+      # - terraform apply tfplan
+
+artifacts:
+  files:
+    - dashboard-set/tfplan
+  discard-paths: no
