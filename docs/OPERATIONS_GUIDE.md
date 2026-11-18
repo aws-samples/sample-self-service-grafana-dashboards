@@ -308,7 +308,7 @@ silently handing every signed-in user read access to every team's
 dashboards) is exactly the kind of thing worth catching on a cadence
 rather than by report. `scripts/scheduled_checks.sh` wraps the
 reconciliation step above together with `tools/verify_dashboards.py`'s
-Viewer-visibility check into one command with a single pass/fail exit
+dashboard scope check into one command with a single pass/fail exit
 code, meant to be pointed at by whatever scheduler you already have
 (EventBridge Scheduler -> CodeBuild/Lambda, a cron job, a scheduled CI
 job):
@@ -332,12 +332,24 @@ over automatically.
 > strings `"View"`/`"Edit"`/`"Admin"` fails with an unhelpful
 > `400 bad request data`.
 
-> Reading a folder's permission list is necessary but not sufficient — it
-> doesn't tell you what a user can actually reach through inheritance. The
-> decisive check is to ask Grafana what a plain Viewer can see.
-> `tools/verify_dashboards.py` does this by creating a temporary Viewer
-> service account, listing dashboards as that account, and asserting it
-> can reach nothing under `Teams/` or `Shared/`.
+> Reading a folder's permission list is necessary but not sufficient: it
+> doesn't show what a user can reach through inheritance. `scheduled_checks.sh`
+> confirms that the grants match Terraform state and that each dashboard shows
+> only its own application's resources. To check what a Viewer can reach, use
+> a temporary Viewer service account that isn't in any team:
+
+> 1. In Grafana, choose **Administration** → **Users and access** →
+   **Service accounts**, create a service account with the **Viewer** role,
+   and add a token.
+> 2. List the dashboards that account can see:
+```bash
+curl -s -H "Authorization: Bearer <viewer-service-account-token>" \
+  "https://<your-grafana-host>/api/search?type=dash-db" | python3 -m json.tool
+```
+>3. Check the `folderTitle` of each result. Nothing from the `Teams` or
+   `Shared` folders should appear. Platform dashboard sets with
+   `org_wide_read = true` are expected to.
+>4. Delete the service account when you're done.
 
 ---
 

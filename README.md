@@ -68,6 +68,7 @@ RBAC placement model.
 |---|---|
 | A running Grafana instance: **Amazon Managed Grafana on Grafana 13 or later** (self-managed: CloudWatch plugin 12.10.0 or later) | This code provisions folders, dashboards, and permissions *inside* an existing Grafana instance, and every panel uses the CloudWatch data source's PromQL query type, which needs that version. See [Set up Amazon Managed Grafana](https://docs.aws.amazon.com/grafana/latest/userguide/getting-started-with-AMG.html). |
 | A CloudWatch data source already configured in that Grafana instance | Default behaviour here is to **attach** to it, never create a competing one, unless you explicitly opt in (see `manage_data_source` below). Point it at the account and Region that hold the metrics (the centralization destination). |
+| **Grafana teams, members and roles** | This code grants folder permissions to teams that already exist. Creating teams, adding users and setting their roles stay with your identity setup; see [Full prerequisites](#full-prerequisites).|
 | **OTel enrichment** and **resource tags on telemetry**, in every account and Region whose resources you chart | Enrichment republishes AWS vended metrics as OpenTelemetry series carrying the resource's tags as `@aws.tag.<key>` labels. Without it, a correctly tagged resource returns no series at all. See [AWS vended metrics in OpenTelemetry format](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-OTelEnrichment.html). |
 | (For multi-account / multi-Region) a **CloudWatch metrics centralization rule** | Copies metrics from source accounts and Regions into one destination account in your AWS Organization. See [Cross-account cross-Region metrics centralization](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatchMetrics_Centralization.html). Single-account use works without one. |
 | A tagging convention for "which application owns this resource" | Any tag key works — this module's default is `Application`. |
@@ -353,7 +354,8 @@ Each dashboard also carries a scope note panel stating the tag key and value, so
 | Terraform | >= 1.11.0 (S3-native state locking via `use_lockfile`) |
 | Grafana provider | ~> 4.49 |
 | Grafana API token | Service account with Admin role |
-| Grafana teams | One per consuming team, backed by an SSO/IdP group |
+| Grafana teams | Two platform teams (admin and operations) plus one per consuming team, backed by an SSO/IdP group. Use each team's numeric `id`, not its `uid`. List only consuming teams in `team_names`; the admin and operations teams get access to every folder through `admin_team_id` and `bau_team_id` |
+| Grafana users and roles | Users added to their team. Dashboard consumers need the Viewer role. With IAM Identity Center authentication, set the role when you assign users or groups to the workspace in the Amazon Managed Grafana console. With SAML authentication, the role comes from your identity provider's role attribute, matched against the Admin and Editor role values in the workspace's SAML configuration; users who match neither become Viewers |
 | Amazon Managed Grafana version | 13 or later (PromQL query type). Self-managed: CloudWatch plugin 12.10.0 or later |
 | **A CloudWatch data source already configured in Grafana** | The default is to attach to it (`manage_data_source = false`) — see [How isolation works](#how-isolation-works). Know its UID before you apply |
 | OTel enrichment + resource tags on telemetry | In every source account and Region — see [above](#prerequisite-otel-enrichment-in-every-source-account-and-region) |
@@ -405,6 +407,9 @@ cd modules/dashboard-set && terraform init && terraform test
 # 36 cases, seconds, no AWS or Grafana calls
 ```
 
+Across all four modules there are 56 cases: `dashboard-set` 36, `resource-scope` 12, `folder` 4 and `platform-stack` 4. Run `terraform test`
+in each module's directory.
+
 This matters for ongoing maintenance: module correctness is provable
 without a live apply to a real workspace — no cost, no AWS account needed,
 and nobody skips a check that takes seconds.
@@ -420,12 +425,19 @@ python3 tools/verify_dashboards.py             # execute stored panels + check i
 ```
 
 `verify_dashboards.py` executes each panel's **stored** target with variables
-resolved the way Grafana resolves them on load, and asserts that no returned
-series belongs to another application. It checks each series against the
-Resource Groups Tagging API in that series' own account and Region; map other
-accounts to CLI profiles with
-`VERIFY_ACCOUNT_PROFILES="<account-id>=<profile>,..."`. Substituting variables by hand cannot
-detect an interpolation failure.
+resolved the way Grafana resolves them on load; substituting variables by hand
+cannot detect an interpolation failure. For each tag-scoped panel, it checks
+every returned series against the Resource Groups Tagging API in that series'
+own account and Region, and reports a scope leak for any series whose resource
+doesn't carry the panel's tag value. Series from your default credentials'
+account need nothing extra. Map other accounts to CLI profiles with
+`VERIFY_ACCOUNT_PROFILES="<account-id>=<profile>,..."`, or their series are
+reported as unverified. Unscoped panels aren't checked.
+
+It runs with the token in `GRAFANA_TOKEN`, normally the Admin service account
+token, so it confirms what each dashboard shows. To confirm who can open it,
+sign in as a Viewer who is a member of one team and open another team's
+dashboard URL; Grafana should refuse it.
 
 ---
 

@@ -57,8 +57,10 @@ Every panel's PromQL query is filtered by the team's application tag
   Explore, panel edit) can read any metric the data source's IAM role can read. With a
   centralization rule, that is every source account's centralized metrics.
 - Access to dashboards is controlled by **Grafana folder permissions** (see README
-  "Dashboard placement"). Use `tools/verify_dashboards.py` to confirm what a plain Viewer
-  can see after every apply.
+  "Dashboard placement"). After every apply, run `scripts/scheduled_checks.sh` to confirm
+  the grants match Terraform state and each dashboard is scoped correctly, and check what a
+  Viewer can reach as described in `docs/OPERATIONS_GUIDE.md` ("Run this on a schedule, not
+  only when someone notices").
 - The tag filter trusts tags. Anyone who can tag a resource with a team's application tag
   value makes it appear on that team's dashboards. Control who may apply which tag values with
   IAM conditions (`aws:RequestTag`, `aws:TagKeys`) or tag policies / SCPs in AWS Organizations.
@@ -96,7 +98,8 @@ Every panel's PromQL query is filtered by the team's application tag
 - **Pipeline**: run `terraform plan`, require review, then `apply` the saved plan; verify the
   Terraform download signature (`SHA256SUMS.sig`) or use an image that ships Terraform.
 - **Verification**: schedule `scripts/scheduled_checks.sh` (permission reconciliation and
-  Viewer-visibility check) and alert on drift.
+  dashboard scope check) and alert on drift. Check Viewer access separately, as described in
+  `docs/OPERATIONS_GUIDE.md`.
 
 ## Resource Cleanup
 

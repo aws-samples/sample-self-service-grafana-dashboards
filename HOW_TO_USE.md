@@ -35,11 +35,12 @@ existing Amazon CloudWatch setup. It does not create either. Confirm these first
 | 3 | **Terraform** >= 1.11.0 — required for S3-native state locking (`use_lockfile`) | `terraform version` |
 | 4 | **Grafana Terraform provider** `grafana/grafana` ~> 4.49 — pinned in `providers.tf`, downloaded automatically by `terraform init` | n/a |
 | 5 | **A Grafana service account token**, Admin role | `curl -H "Authorization: Bearer <token>" https://<grafana-url>/api/org` returns your org, not a 401/403 |
-| 6 | **Two Grafana teams** to own folder permissions: one "admin" team and one "operations" team (names are yours to choose — see Step 2) | Grafana → Administration → Teams; note their **numeric** `id` (not their `uid` — see the warning below) |
-| 7 | *(Only if you will set `manage_data_source = true`, see Step 2)* **An IAM role in the account that holds the metrics**, assumable by Grafana, with `cloudwatch:GetMetricData` and `cloudwatch:ListMetrics` | `aws iam get-role --role-name <role>` |
-| 8 | **Resource tags on telemetry and OTel enrichment** enabled in every account **and Region** whose resources should appear: `aws observabilityadmin start-telemetry-enrichment`, then `aws cloudwatch start-otel-enrichment`. Enrichment is what puts a resource's tags on its metrics as `@aws.tag.<key>` labels. Opt-in; NOT automatic | `aws cloudwatch get-otel-enrichment` returns `"Status": "Running"` in each account and Region |
-| 8a | *(Multi-account / multi-Region only)* **A CloudWatch metrics centralization rule** from the source accounts and Regions to one destination account. Needs AWS Organizations, trusted access for `observabilityadmin.amazonaws.com`, and the management account or a delegated administrator. If the destination is the management account, create the service-linked role first: `aws iam create-service-linked-role --aws-service-name logs-centralization.observabilityadmin.amazonaws.com` | `aws observabilityadmin get-centralization-rule-for-organization --rule-identifier <name> --query RuleHealth` returns `Healthy`. Only metrics emitted after the rule exists are copied |
-| 9 | **An S3 bucket** for Terraform state, versioned, encrypted, not publicly accessible | `aws s3api get-bucket-versioning --bucket <name>` shows `"Status": "Enabled"` |
+| 6 | **Grafana teams**: one "admin" team and one "operations" team to own folder permissions, plus one team per application team, ideally backed by an SSO group (names are yours to choose — see Step 2). An application team is a different team from the admin and operations teams | Grafana → Administration → Teams; note their **numeric** `id` (not their `uid` — see the warning below) |
+| 7 | **Users in those teams, with the right role.** Dashboard consumers need the Viewer role. How the role is set depends on the workspace's authentication method (IAM Identity Center, SAML, or both). With IAM Identity Center authentication, assign users or groups to the workspace in the Amazon Managed Grafana console, and set their role there. With SAML authentication, including IAM Identity Center used as a SAML application, the role comes from two settings that must match: the role attribute in your identity provider's attribute mapping, and the **Assertion attribute role**, **Admin role values** and **Editor role values** in the workspace's SAML configuration. Users whose value matches neither list become Viewers, and a user appears in Grafana after signing in once | Amazon Managed Grafana console → the workspace → **Authentication** tab shows the method and the SAML role settings; Grafana → Administration → Users and access → Users shows each user's role |
+| 8 | *(Only if you will set `manage_data_source = true`, see Step 2)* **An IAM role in the account that holds the metrics**, assumable by Grafana, with `cloudwatch:GetMetricData` and `cloudwatch:ListMetrics` | `aws iam get-role --role-name <role>` |
+| 9 | **Resource tags on telemetry and OTel enrichment** enabled in every account **and Region** whose resources should appear: `aws observabilityadmin start-telemetry-enrichment`, then `aws cloudwatch start-otel-enrichment`. Enrichment is what puts a resource's tags on its metrics as `@aws.tag.<key>` labels. Opt-in; NOT automatic | `aws cloudwatch get-otel-enrichment` returns `"Status": "Running"` in each account and Region |
+| 10 | *(Multi-account / multi-Region only)* **A CloudWatch metrics centralization rule** from the source accounts and Regions to one destination account. Needs AWS Organizations, trusted access for `observabilityadmin.amazonaws.com`, and the management account or a delegated administrator. If the destination is the management account, create the service-linked role first: `aws iam create-service-linked-role --aws-service-name logs-centralization.observabilityadmin.amazonaws.com`. To create the rule from a delegated administrator account instead, first register that member account as the CloudWatch delegated administrator from the management account (CloudWatch console → **Settings** → **Organizations**) | `aws observabilityadmin get-centralization-rule-for-organization --rule-identifier <name> --query RuleHealth` returns `Healthy`. Only metrics emitted after the rule exists are copied |
+| 11 | **An S3 bucket** for Terraform state, versioned, encrypted, not publicly accessible | `aws s3api get-bucket-versioning --bucket <name>` shows `"Status": "Enabled"` |
 
 > **A Grafana team has both a numeric `id` and an alphanumeric `uid`. Every
 > field in this platform that asks for a "team ID" wants the numeric `id`,
@@ -106,7 +107,14 @@ The platform stack is the shared foundation — folder hierarchy, the
 CloudWatch data source attachment, and permissions on the shared folders.
 **Apply it once.**
 
-Edit `platform/platform.auto.tfvars`:
+Edit `platform/platform.auto.tfvars`. It ships with example values. Replace
+them with your own before the first apply, including the example team lists.
+List only your application teams in `team_names` and `team_grafana_team_ids`;
+the admin and operations teams already get access to every folder through
+`admin_team_id` and `bau_team_id`. Set `root_parent_folder_uid = ""` to create
+the folders at the Grafana root, or see "Should the whole hierarchy nest under
+an existing folder?" below. `assume_role_arn`, `default_region` and
+`additional_regions` apply only with `manage_data_source = true`.
 
 ```hcl
 grafana_url = "https://<your-grafana-host>"
@@ -114,12 +122,13 @@ grafana_url = "https://<your-grafana-host>"
 manage_data_source        = false   # attach to your existing data source (default)
 existing_data_source_uid  = "<your-existing-cloudwatch-datasource-uid>"
 
-folder_nesting = "nested"   # or "flat" — from check_folder_nesting.sh above
+folder_nesting         = "nested"   # or "flat" — from check_folder_nesting.sh above
+root_parent_folder_uid = ""         # "" = org root; see "Should the whole hierarchy nest under an existing folder?"
 
 admin_team_id = <numeric id of your "admin" team>
 bau_team_id   = <numeric id of your "operations" team>
 
-team_names = ["team-alpha"]   # start with one team; add more later, see below
+team_names = ["team-alpha"]   # application teams only; start with one, add more later, see below
 
 team_grafana_team_ids = {
   team-alpha = <numeric id>
@@ -143,23 +152,35 @@ terraform apply
 
 terraform output -raw handoff_tfvars
 ```
+If the apply can't find the parent folder for Platform, Templates, Teams and
+Shared, `root_parent_folder_uid` doesn't match an existing folder. Set it to
+`""`, or to the UID of a folder that exists.
 
 **Paste those four lines into `shared.auto.tfvars`**, replacing the
-`REPLACE_AFTER_PLATFORM_APPLY` placeholders:
+`REPLACE_AFTER_PLATFORM_APPLY` placeholders. Paste rather than redirect the
+output into the file: it contains only the four UIDs, and the file holds
+other settings too.
+
+Then set the file's other values. Several repeat values from
+`platform/platform.auto.tfvars`, so keep the two in step, and use the full
+Grafana URL, including `https://`. `application_tag_key` can be any key, but
+it must match a tag your resources actually carry (see README.md's
+["How isolation works"](README.md#how-isolation-works)):
 
 ```hcl
+# shared.auto.tfvars
+grafana_url         = "https://<your-grafana-host>"   # same as platform/platform.auto.tfvars
+default_region      = "<your-region>"                 # used when a request doesn't set a Region
+folder_nesting      = "nested"                        # same as platform/platform.auto.tfvars
+application_tag_key = "Application"
+admin_team_id       = <numeric id of your admin team>
+bau_team_id         = <numeric id of your operations team>
+
+# the four lines from: terraform output -raw handoff_tfvars
 data_source_uid       = "..."
 teams_root_folder_uid = "..."
 platform_folder_uid   = "..."
 shared_folder_uid     = "..."
-```
-
-Also set `application_tag_key` in that same file — any key works, but it
-must match a tag your resources actually carry (see README.md's
-["How isolation works"](README.md#how-isolation-works)):
-
-```hcl
-application_tag_key = "Application"   # or your organization's real tag key
 ```
 
 ---
@@ -182,6 +203,8 @@ python3 scripts/new_request.py \
   --application-tag-values payments \
   --owner-team-id <team-alpha's numeric Grafana team id>
 ```
+Pass `--region` explicitly, so the request targets your Region. Keep names,
+folder names and tag values to plain text, without quotes or line breaks.
 
 Get this team's folder UID, then apply:
 
@@ -212,6 +235,9 @@ cd ..   # repo root
 export GRAFANA_HOST=<your-grafana-host>
 export GRAFANA_TOKEN=<your service account token>
 
+# multi-account only: map each other source account to an AWS CLI profile
+export VERIFY_ACCOUNT_PROFILES="<account-id>=<cli-profile>,<account-id>=<cli-profile>"
+
 python3 tools/verify_dashboards.py
 ```
 
@@ -220,13 +246,17 @@ Expect `0 unexplained, 0 scope leaks`. Then, in the Grafana UI:
   legitimately doesn't exist for your test resource, e.g. Replica Lag
   without a read replica)
 - Confirm the dashboard landed under `Teams/team-alpha/payments`
-- As a member of `team-alpha`, confirm you can open and edit it
-- As a Grafana user who is NOT a member, confirm you canNOT see it
+- Signed in as a member of `team-alpha`, confirm you can open and edit it
+- Signed in as a Viewer who is NOT a member, confirm you canNOT see it,
+  not even with its direct URL
+
+`verify_dashboards.py` checks what every panel shows; these two sign-ins
+check who can open the dashboard.
 
 **If a dashboard is empty:** the application tag is missing or misspelled
 on your target resource(s), or OTel enrichment isn't running in that
-resource's account and Region (Before You Begin, item 8), or the
-centralization rule doesn't cover it (item 8a) — check those before
+resource's account and Region (Before You Begin, item 9), or the
+centralization rule doesn't cover it (item 10) — check those before
 assuming a code defect.
 
 ---
@@ -247,6 +277,10 @@ the scripted path, which does both steps for you:
 Add `--dry-run` to preview with real `terraform plan` output and nothing
 written or applied.
 
+For a `shared` or `platform` request, list each team once: editors can
+already view, and the admin and operations teams already have access to
+every folder. To give a platform set an editor team, add
+`editor_team_ids = [<id>]` to the generated request file.
 ---
 
 ## Should the whole hierarchy nest under an existing folder?
@@ -275,6 +309,20 @@ If anything broader than your two platform-operator teams is present, do
 not nest under it until that folder's permission list is narrowed first —
 this platform has no ownership of a pre-existing folder and should not
 overwrite its permissions unprompted.
+
+**A container folder you create for this starts with broad access.** A new
+Grafana folder gets the default grants Viewer = View and Editor = Edit, and
+every folder below it inherits them. Before the platform apply, narrow it:
+
+1. In Grafana, choose **Dashboards**, open the container folder, and choose
+   the **Permissions** tab.
+2. Remove the **Viewer** and **Editor** role entries.
+3. Add your admin team with **Admin** and your operations team with **Edit**.
+4. Run the `curl` command above again. The list should show no `Viewer` or
+   `Editor` role entries, and no teams other than your two platform teams.
+
+Terraform doesn't manage this folder, so delete it yourself after you destroy
+the platform stack.
 
 ---
 
@@ -307,3 +355,16 @@ separate dashboard-by-dashboard step. After the platform stack is destroyed,
 revoke the Grafana service-account token you created for this and remove the
 Terraform state objects (and the state bucket, if nothing else uses it). See
 [SECURITY.md](SECURITY.md) for the full cleanup and hardening checklist.
+
+If you set any of these up only for this walkthrough, remove them too:
+
+- **The container folder**, if you nested the hierarchy inside one. Terraform
+  doesn't manage it, so delete it in Grafana.
+- **The centralization rule**, from the management account or delegated
+  administrator account that created it:
+  `aws observabilityadmin delete-centralization-rule-for-organization --rule-identifier <rule-name>`
+- **OTel enrichment, then resource tags on telemetry**, in each account and
+  Region where you turned them on. In the CloudWatch console, choose
+  **Settings**, turn off **OTel Enrichment for AWS Metrics**, then turn off
+  **resource tags for telemetry**. For the second, you can also run
+  `aws observabilityadmin stop-telemetry-enrichment`.
